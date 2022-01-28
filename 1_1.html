@@ -1,0 +1,234 @@
+
+<html>
+
+<head>
+    <style>
+        body {
+            font-family: Helvetica, Arial, sans-serif
+        }
+
+        h1 {
+            background-color: black;
+
+		 color: white;
+		 padding: 5px;
+        }
+
+
+	   svg {
+		border: solid 1px black;
+	   }
+
+
+	   .mainView {
+		display: flex;
+	   }
+
+    </style>
+    <script src="d3.js"></script>
+
+</head>
+
+<body>
+    <h1>AID data</h1>
+    <div class="mainView">
+        <div>
+            <h2><span style="color: #ff0000; margin-left: 530px">Recipient</span> and <span style="color: #2a5599">Donor</span></h2>
+            <svg id="AidChart"></svg>
+        </div>
+       
+    </div>
+</body>
+
+<script> 
+let store = {}
+
+function loadData() {
+    let promise = d3.csv("aiddata.csv")
+    return promise.then(aid => {
+        store.aid = aid
+        return store;
+    })
+}
+
+function groupByDonor(data) {
+    let result = data.reduce((result, d) => {
+        let currentData1 = result[d.donor] || {
+            "countries": d.donor,
+            "donations": 0,
+            "received" : 0
+        }
+        
+        let currentData2 = result[d.recipient] || {
+            "countries": d.recipient,
+            "donations": 0,
+            "received" : 0
+        }
+        currentData1.donations += Number(d.commitment_amount_usd_constant)
+        currentData2.received += Number(d.commitment_amount_usd_constant)
+
+        
+        result[d.donor] = currentData1
+        result[d.recipient] = currentData2
+
+
+        return result;
+    }, {})
+
+/*
+We use this to convert the dictionary produced by the code above, into a list, that will make it easier to create the visualization. 
+*/
+    result = Object.keys(result).map(key => result[key])
+    result = result.sort((a,b)=>{
+	return d3.descending(a.donations,b.donations)
+});
+
+//TODO: Sort the data in descending order 
+
+    return result
+}
+
+function getChartConfig() {
+    let width = 1200;
+    let height = 400;
+    let margin = {
+        top: 10,
+        bottom: 50,
+        left: 130,
+        right: 10
+    }
+    //The body is the are that will be occupied by the bars.
+    let bodyHeight = height - margin.top - margin.bottom
+    let bodyWidth = width - margin.left - margin.right
+    //TODO: Compute the width of the body by subtracting the left and right margins from the width.
+
+    //The container is the SVG where we will draw the chart. In our HTML is the svg tah with the id AidChart
+    let container = d3.select("#AidChart")
+    //TODO: use d3.select to select the element with id AidChart 
+    container
+        .attr("width", width)
+        .attr("height", height)
+       //TODO: Set the height of the container
+
+    return { width, height, margin, bodyHeight, bodyWidth, container }
+}
+
+function getChartScales(donors, config) {
+    let { bodyWidth, bodyHeight } = config;
+    let maximun = d3.max(donors, d => d.donations)
+    let maximun2 = d3.max(donors, d => d.received)
+    
+
+    let xScaleLeft = d3.scaleLinear()
+        .range([bodyWidth/2,0])
+        .domain([0,maximun2])
+
+    let xScaleRight = d3.scaleLinear()
+        .range([0,bodyWidth/2])
+        .domain([0,maximun])
+
+    let yScale2 = d3.scaleBand()
+        .range([0, bodyHeight])
+        .domain(donors.map(a => a.countries)) //The domain is the list of countries names
+        .padding(0.2)
+
+    let yScale1= d3.scaleBand()
+        .range([bodyHeight, 0])
+        .domain(donors.map(a => a.countries)) //The domain is the list of countries names
+        .padding(0.2)    
+    return { xScaleLeft,xScaleRight, yScale1,yScale2 }
+}
+
+function drawBarsChart(donors, scales, config) {
+  let {margin, bodyWidth, container} = config; // this is equivalent to 'let margin = config.margin; let container = config.container'
+  let {xScaleLeft,xScaleRight, yScale1,yScale2} = scales
+  let bodyLeft = container.append("g")
+      .style("transform", 
+        `translate(${margin.left}px,${margin.top}px)`
+      )
+
+  let barsLeft = bodyLeft.selectAll(".bar")
+      //TODO: Use the .data method to bind the countres to the bars (elements with class bar)
+      .data(donors)
+
+  //Adding a rect tag for each airline
+  barsLeft.enter().append("rect")
+      .attr("height", yScale1.bandwidth())
+      .attr("x", (d) => xScaleLeft(d.received))
+      .attr("y", (d) => yScale1(d.countries))
+      //TODO: set the width of the bar to be proportional to value using the xScale1
+      .attr("width", (d) =>  bodyWidth/2 - xScaleLeft(d.received))
+      .attr("fill", "#ff0000")
+
+  let bodyRight = container.append("g")
+      .style("transform", 
+        `translate(${margin.left+ bodyWidth/2}px,${margin.top}px)`
+      )
+
+  let barsRight = bodyRight.selectAll(".bar")
+    
+      .data(donors)
+
+  
+  barsRight.enter().append("rect")
+      .attr("height", yScale2.bandwidth())
+      .attr("y", (d) => yScale2(d.countries))
+      
+      .attr("width", (d) =>  xScaleRight(d.donations))
+      .attr("fill", "#2a5599")
+}
+
+function drawAxesChart(donors, scales, config){
+  let {xScaleLeft,xScaleRight, yScale1,yScale2} = scales
+  let {container, margin, height, bodyWidth} = config;
+  let axisX = d3.axisBottom(xScaleLeft)
+    .ticks(5)
+
+  container.append("g")
+    .style("transform", 
+        `translate(${margin.left}px,${height - margin.bottom}px)`
+    )
+    .call(axisX)
+
+  let axisX1 = d3.axisBottom(xScaleRight)
+    .ticks(4)
+
+  container.append("g")
+    .style("transform", 
+        `translate(${margin.left+ bodyWidth/2}px,${height - margin.bottom}px)`
+    )
+    .call(axisX1)
+
+  let axisY = d3.axisLeft(yScale1)
+  container.append("g")
+    .style("transform", 
+        `translate(${margin.left}px,${margin.top}px)`
+    )
+    .call(axisY)
+  //TODO: Create an axis on the left for the Y scale
+  //TODO: Append a g tag to the container, translate it based on the margins and call the axisY axis to draw the left axis.
+}
+
+function drawChart(donors) {
+    let config = getChartConfig();
+    let scales = getChartScales(donors, config);
+    drawBarsChart(donors, scales, config);
+    drawAxesChart(donors, scales, config);
+}
+
+
+function showData() {
+  
+  let aid = store.aid
+  
+  let donors = groupByDonor(store.aid);
+  console.log(donors)
+  // Draw airlines barchart
+  drawChart(donors)
+}
+
+loadData().then(showData);
+
+</script>
+
+</html>
